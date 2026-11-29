@@ -37,4 +37,4 @@ The visual test command expects Chromium installed through `npx playwright insta
 
 ## Deployment
 
-The static Vite application is deployed through GitHub Pages. Vercel deployment remains deferred and is not configured by this work.
+The canonical Academy source is maintained in [OpenVLC-Public/docs/academy](https://github.com/luckyprinter/OpenVLC-Public/tree/main/docs/academy). This repository retains the historical source and hosts the public website. See [canonical publishing instructions](docs/CANONICAL-ACADEMY-DEPLOYMENT.md).
