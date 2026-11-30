@@ -72,6 +72,7 @@ jobs:
           npm run test:budget
           npx playwright install --with-deps firefox webkit
           npm run test:cross-browser
+          npm run test:release
           npm run test:performance
           npm install --prefix "$RUNNER_TEMP/academy-a11y" --ignore-scripts --no-audit --no-fund --no-package-lock axe-core@4.10.3
           ACADEMY_AXE_SCRIPT="$RUNNER_TEMP/academy-a11y/node_modules/axe-core/axe.min.js" npm run test:a11y
@@ -101,6 +102,17 @@ jobs:
           find site -type f ! -path 'site/academy/*' -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/root-after"
           diff -u "$RUNNER_TEMP/root-before" "$RUNNER_TEMP/root-after"
           test -s site/academy/index.html
+          if [[ "${{ github.event_name }}" == 'workflow_dispatch' ]]; then
+            python - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          expected=subprocess.check_output(['git','-C','canonical','rev-parse','HEAD'],text=True).strip()
+          manifest=json.loads(Path('site/academy/academy-release.json').read_text())
+          assert manifest['commit']==expected, 'Academy release provenance mismatch'
+          assert Path('site/academy/guide/index.html').is_file()
+          assert Path('site/academy/review/index.html').is_file()
+          PY
+          fi
       - name: Store candidate site and build evidence
         uses: actions/upload-artifact@v4
         if: always()

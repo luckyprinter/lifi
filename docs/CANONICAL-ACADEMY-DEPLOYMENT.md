@@ -7,3 +7,7 @@ Production publication is intentionally manual: after the canonical implementati
 The deployed Academy contains `academy/build-info.json`, which records the exact canonical commit. Check this after publication. GitHub Pages must be configured to use GitHub Actions, and the github-pages deployment environment must authorize the main branch. If the repository is still configured to deploy from a branch, do not change settings or publish until that is reviewed.
 
 Pull requests only build and assemble a candidate; they never deploy. The hosted ChatGPT preview is separate and must be synchronized or clearly labeled. This PR does not publish or alter the live website.
+
+## Updated production gates
+
+The canonical Academy now requires `test:release` (guide, verified source reader, local progress, hardware and practice), plus existing browser, performance and two-theme accessibility gates. Publication verifies the generated `academy-release.json` commit matches the actual canonical checkout. The candidate PR still builds approved main; it does not publish the audit branch. GitHub Pages configuration and post-deploy production verification are separate release gates.
