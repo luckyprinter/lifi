@@ -28,14 +28,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: luckyprinter/OpenVLC-Public
-          ref: ${{ inputs.academy_sha || '18efea4dea48ba17252ba77185133aeff76f0e23' }}
+          ref: ${{ inputs.academy_sha || '1775566f329c671e2eedfa0578bd0e1f6def5435' }}
           path: canonical
           fetch-depth: 0
           persist-credentials: false
       - name: Verify candidate checkout is immutable
         working-directory: canonical
         env:
-          REQUESTED_SHA: ${{ inputs.academy_sha || '18efea4dea48ba17252ba77185133aeff76f0e23' }}
+          REQUESTED_SHA: ${{ inputs.academy_sha || '1775566f329c671e2eedfa0578bd0e1f6def5435' }}
         run: |
           [[ "$REQUESTED_SHA" =~ ^[a-f0-9]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
