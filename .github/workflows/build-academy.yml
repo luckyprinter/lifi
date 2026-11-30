@@ -1,68 +1,153 @@
-name: Build and deploy OpenVLC Academy
+name: Build and publish canonical OpenVLC Academy
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      academy_sha:
+        description: Approved full OpenVLC-Public main commit SHA
+        type: string
+        required: true
   pull_request:
     branches: [main]
     paths:
-      - 'package.json'
-      - 'index.html'
-      - 'src/**'
-      - 'scripts/**'
-      - 'vite.config.js'
       - '.github/workflows/build-academy.yml'
+      - 'docs/CANONICAL-ACADEMY-DEPLOYMENT.md'
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: lifi-pages-publisher
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out canonical Academy
+        uses: actions/checkout@v4
+        with:
+          repository: luckyprinter/OpenVLC-Public
+          ref: ${{ inputs.academy_sha || '1775566f329c671e2eedfa0578bd0e1f6def5435' }}
+          path: canonical
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate checkout is immutable
+        working-directory: canonical
+        env:
+          REQUESTED_SHA: ${{ inputs.academy_sha || '1775566f329c671e2eedfa0578bd0e1f6def5435' }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
+      - name: Require an approved immutable main revision for publication
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: canonical
+        env:
+          REQUESTED_SHA: ${{ inputs.academy_sha }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
+          git fetch origin main
+          git merge-base --is-ancestor "$REQUESTED_SHA" FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: npm install
-      - name: Install Chromium for responsive checks
-        run: npx playwright install chromium
-      - name: Build production site
-        run: npm run build
-      - name: Verify generated entry point
-        run: test -s dist/index.html
-      - name: Run responsive and interaction smoke tests
+          node-version: 22
+          cache: npm
+          cache-dependency-path: canonical/docs/academy/package-lock.json
+      - name: Build canonical source
+        working-directory: canonical/docs/academy
+        run: |
+          npm ci
+          npm test
+          npm run test:source -- ../..
+          npm run build
+      - name: Verify budget and runtime dependencies
+        working-directory: canonical/docs/academy
+        run: |
+          npm run test:budget --if-present
+          npm audit --omit=dev --audit-level=high
+      - name: Install Chromium
+        working-directory: canonical/docs/academy
+        run: npx playwright install --with-deps chromium
+      - name: Verify browser interaction before publishing
+        working-directory: canonical/docs/academy
         run: npm run test:visual
-      - name: Upload responsive screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Require expanded release gates for candidate and production
+        working-directory: canonical/docs/academy
+        run: |
+          npm run test:budget
+          npx playwright install --with-deps firefox webkit
+          npm run test:cross-browser
+          npm run test:release
+          npm run test:integrity
+          npm run test:subpath
+          npm run test:performance
+          npm install --prefix "$RUNNER_TEMP/academy-a11y" --ignore-scripts --no-audit --no-fund --no-package-lock axe-core@4.10.3
+          ACADEMY_AXE_SCRIPT="$RUNNER_TEMP/academy-a11y/node_modules/axe-core/axe.min.js" npm run test:a11y
+      - name: Check out existing public site tree
+        uses: actions/checkout@v4
         with:
-          name: academy-responsive-screenshots
-          path: artifacts/
+          ref: gh-pages
+          path: public-tree
+          persist-credentials: false
+      - name: Assemble site and verify unrelated root files are preserved
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          rsync -a --exclude='.git' public-tree/ site/
+          test -s site/index.html
+          test -s canonical/docs/academy/dist/index.html
+          find site -type f ! -path 'site/academy/*' -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/root-before"
+          rm -rf -- site/academy
+          mkdir -p site/academy
+          rsync -a canonical/docs/academy/dist/ site/academy/
+          node canonical/docs/academy/scripts/build-integrity.mjs verify site/academy
+          python - <<'PY'
+          import datetime,json,subprocess
+          from pathlib import Path
+          ref=subprocess.check_output(['git','-C','canonical','rev-parse','HEAD'],text=True).strip()
+          Path('site/academy/build-info.json').write_text(json.dumps({'source':'luckyprinter/OpenVLC-Public','commit':ref,'built_at':datetime.datetime.now(datetime.timezone.utc).isoformat()},indent=2)+'\n')
+          PY
+          find site -type f ! -path 'site/academy/*' -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/root-after"
+          diff -u "$RUNNER_TEMP/root-before" "$RUNNER_TEMP/root-after"
+          test -s site/academy/index.html
+          python - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          expected=subprocess.check_output(['git','-C','canonical','rev-parse','HEAD'],text=True).strip()
+          manifest=json.loads(Path('site/academy/academy-release.json').read_text())
+          assert manifest['commit']==expected, 'Academy release provenance mismatch'
+          assert Path('site/academy/guide/index.html').is_file()
+          assert Path('site/academy/review/index.html').is_file()
+          PY
+      - name: Store candidate site and build evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canonical-academy-evidence
+          path: |
+            site/academy
+            canonical/docs/academy/artifacts
           if-no-files-found: ignore
-      - name: Upload GitHub Pages artifact
-        if: github.event_name == 'push'
+      - name: Upload full site for GitHub Pages
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Deploy to GitHub Pages
+      - name: Publish preserved public site
         id: deployment
         uses: actions/deploy-pages@v4
