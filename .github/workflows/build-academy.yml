@@ -28,10 +28,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: luckyprinter/OpenVLC-Public
-          ref: ${{ inputs.academy_sha || 'main' }}
+          ref: ${{ inputs.academy_sha || '18efea4dea48ba17252ba77185133aeff76f0e23' }}
           path: canonical
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify candidate checkout is immutable
+        working-directory: canonical
+        env:
+          REQUESTED_SHA: ${{ inputs.academy_sha || '18efea4dea48ba17252ba77185133aeff76f0e23' }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
       - name: Require an approved immutable main revision for publication
         if: github.event_name == 'workflow_dispatch'
         working-directory: canonical
@@ -65,8 +72,7 @@ jobs:
       - name: Verify browser interaction before publishing
         working-directory: canonical/docs/academy
         run: npm run test:visual
-      - name: Require expanded release gates for production
-        if: github.event_name == 'workflow_dispatch'
+      - name: Require expanded release gates for candidate and production
         working-directory: canonical/docs/academy
         run: |
           npm run test:budget
@@ -95,9 +101,7 @@ jobs:
           rm -rf -- site/academy
           mkdir -p site/academy
           rsync -a canonical/docs/academy/dist/ site/academy/
-          if [[ "${{ github.event_name }}" == 'workflow_dispatch' ]]; then
-            node canonical/docs/academy/scripts/build-integrity.mjs verify site/academy
-          fi
+          node canonical/docs/academy/scripts/build-integrity.mjs verify site/academy
           python - <<'PY'
           import datetime,json,subprocess
           from pathlib import Path
@@ -107,8 +111,7 @@ jobs:
           find site -type f ! -path 'site/academy/*' -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/root-after"
           diff -u "$RUNNER_TEMP/root-before" "$RUNNER_TEMP/root-after"
           test -s site/academy/index.html
-          if [[ "${{ github.event_name }}" == 'workflow_dispatch' ]]; then
-            python - <<'PY'
+          python - <<'PY'
           import json,subprocess
           from pathlib import Path
           expected=subprocess.check_output(['git','-C','canonical','rev-parse','HEAD'],text=True).strip()
@@ -117,7 +120,6 @@ jobs:
           assert Path('site/academy/guide/index.html').is_file()
           assert Path('site/academy/review/index.html').is_file()
           PY
-          fi
       - name: Store candidate site and build evidence
         uses: actions/upload-artifact@v4
         if: always()
