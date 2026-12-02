@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { mkdir } from 'node:fs/promises';
 
-const widths = [320, 360, 390, 430, 768, 1024, 1366];
+const widths = [320, 360, 390, 430, 768, 1024, 1366, 1440, 1920];
 const output = 'artifacts';
 await mkdir(output, { recursive: true });
 
@@ -19,6 +19,17 @@ try {
     await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.academy-header');
     await page.waitForTimeout(180);
+    const palette = page.getByRole('combobox', { name: 'Color palette' });
+    if (await palette.inputValue() !== 'graphite') failures.push(width + 'px first visit is not Graphite');
+    const themeBackground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    if (await themeBackground() !== 'rgb(11, 16, 24)') failures.push(width + 'px Graphite background mismatch');
+    await palette.selectOption('classic');
+    if (await themeBackground() !== 'rgb(11, 17, 24)') failures.push(width + 'px Classic background mismatch');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForSelector('.academy-header');
+    if (await palette.inputValue() !== 'classic') failures.push(width + 'px Classic choice not persisted');
+    await palette.selectOption('graphite');
+    await page.waitForFunction(() => document.documentElement.dataset.academyTheme === 'graphite');
 
     const initial = await page.evaluate(() => ({
       innerWidth: window.innerWidth,
